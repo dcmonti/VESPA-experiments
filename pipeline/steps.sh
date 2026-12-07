@@ -135,10 +135,10 @@ check_vespa() { grep -qa "All done!" $1 || die "vespa failed, see $1"; }
 
 step_index() {
   INDEX=$OUT/index/full.fmd
-  [[ -s $INDEX.hpc ]] && return 0
+  [[ -e $INDEX.hpc ]] && return 0   # the .hpc sidecar can be empty; it is moved in last
   mkdir -p $OUT/index $OUT/search $OUT/logs
   local base=$OUT/index/base.fmd nsfs=$OUT/search/normal.sfs miss=$OUT/search/normal.missing.fa.gz
-  if [[ ! -s $base.hpc ]]; then
+  if [[ ! -e $base.hpc ]]; then
     timed vespa_index_base $VESPA index -d -m 4G -t $THREADS -p 0 $HPC $REF_FASTA $OUT/ec/normal.r_utg.fa.gz -o $base.part \
       > $OUT/logs/vespa_index_base.log 2>&1
     check_vespa $OUT/logs/vespa_index_base.log

@@ -75,7 +75,8 @@ HTRUTH=$TRUTH
 HREF=$H/ref/ref.fa
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
-need() { local f; for f in "$@"; do [[ -s $f ]] || die "missing $f"; done; }
+# a .hpc sidecar of an index can be empty: it only has to exist
+need() { local f; for f in "$@"; do if [[ $f == *.hpc ]]; then [[ -e $f ]]; else [[ -s $f ]]; fi || die "missing $f"; done; }
 
 # vcall OUTDIR SFS NORMAL(1|0) PROVENANCE(1|0) [PAIR_DIR]: the default VESPA call of the pipeline on SFS, with or
 # without the normal, optionally with the provenance dump (no effect on the calls)
@@ -96,7 +97,7 @@ vcall() {
 # vindex FMD HPC(1|0) INDEX_ARGS...: VESPA index as step_index (FMD format, 4G blocks), with or without HPC
 vindex() {
   local fmd=$1 h=(); [[ $2 == 1 ]] && h=($HPC); shift 2
-  [[ -s $fmd && ( ${#h[@]} == 0 || -s $fmd.hpc ) ]] && return 0
+  [[ -s $fmd && ( ${#h[@]} == 0 || -e $fmd.hpc ) ]] && return 0
   mkdir -p $(dirname $fmd)
   log "index $fmd"
   $VESPA index -d -m 4G -t $THREADS -p 0 "${h[@]}" "$@" -o $fmd.part > $fmd.log 2>&1

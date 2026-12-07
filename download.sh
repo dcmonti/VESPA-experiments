@@ -118,7 +118,7 @@ colo829() {
     $PYTHON $PIPELINE/bnd_pairs_to_symbolic.py $d/truth/truthset_COLO829_hg38lifted.vcf -o $d/truth/truthset_COLO829_hg38lifted.symbolic.vcf
   # Qin et al. call sets of the same reads (minimap2 -s50): v0.2 raw callers and minisv, v4 SAVANA filtered by minisv
   local q=$d/published/qinli_v02 tar=$d/published/qinli_v02/COLO829_hifi1.tar.gz f md5
-  fetch $ZENODO/17317401/files/COLO829_hifi1.tar.gz $tar
+  fetch $ZENODO/17317401/files/COLO829_hifi1.tar.gz $tar 157240ad215b30b98e844424c11477d5
   if [[ $CHECK == 0 ]]; then
     while read -r f md5; do
       [[ -s $q/$f ]] || tar -xzf $tar -C $q --strip-components=1 COLO829_hifi1/$f
