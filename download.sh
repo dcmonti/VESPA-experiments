@@ -43,7 +43,7 @@ fetch() {
 }
 
 tools() {
-  fetch https://github.com/dcmonti/VESPA/releases/download/v1.0.2/vespa_linux_x86-64 $VESPA 18dc073dafd68d5038b518dd082fddb8
+  fetch https://github.com/dcmonti/VESPA/releases/download/v1.0.2/vespa_linux_x86-64 $VESPA 23bc6e1423b70daf2c63d66872a531cf
   fetch https://github.com/ldenti/hifiasm/releases/download/v1.0.2-somatic/hifiasm_linux_x86-64 $HIFIASM ecd2d231d036de46e2f26d657d64d1a3
   [[ $CHECK == 1 ]] || chmod +x $VESPA $HIFIASM
   local m=$(dirname $MINDA)

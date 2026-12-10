@@ -4,7 +4,7 @@
 Per normal (one column each):
   contigs, N50 (kb)              the unitigs of the normal (hifiasm r_utg, one run per chromosome)
   QV, HG008-N v6.3 covered       unitig_qc.py metrics.tsv: qv, cov_diploid
-  tumor SFS, genome-wide         "output SFS" of the dedup_sfs.py log of the pair's tumor search (full germline set)
+  tumor SFS, genome-wide         SFS written, from the vespa search log of the pair's tumor search (full germline set)
   tumor SFS, regions; Mb; R      "placed SFS" row of bp_point_prov_tol50.tsv of the full germline set, clonal and
                                  subclonal regions: n_bed, area_bed_mb, recall (points_cov)
   % of reference only            placed SFS inside the regions of the reference + contigs index and of the full germline
@@ -52,7 +52,7 @@ for spec in sys.argv[2:]:
     f, u = placed(full_bp), placed(utg_bp)
     v = [("contigs", len(L)), ("contigs N50 (kb)", f"{n50(L) / 1e3:.1f}"), ("contigs QV", m["qv"]),
          ("contigs HG008-N v6.3 covered", m["cov_diploid"]),
-         ("tumor SFS, genome-wide", re.search(r"output SFS: (\d+)", open(dlog).read()).group(1)),
+         ("tumor SFS, genome-wide", re.search(r"SFS: \d+ computed.* (\d+) written", open(dlog).read()).group(1)),
          ("tumor SFS, regions", f["n_bed"]), ("tumor SFS, regions, Mb", f["area_bed_mb"]),
          ("tumor SFS, regions, R", f"{float(f['recall']):.3f} ({f['points_cov']})"),
          ("% of reference only, contigs", f"{100 * int(u['n_bed']) / ref_n:.2f}"),

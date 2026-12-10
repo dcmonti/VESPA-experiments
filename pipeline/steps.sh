@@ -128,9 +128,8 @@ step_haplotag() { # sample
 
 # ---- 6. VESPA index and SFS ------------------------------------------------------------------------------------------
 # Base index: the whole reference + the normal unitigs. The normal reads that still produce SFS against it carry
-# germline sequence the unitigs miss, and are added (full index). The tumor SFS against the full index are deduplicated
-# and those longer than 500 bp dropped. Index and search compress homopolymers, runs capped at 2.
-HPC="--hpc --hpc-cap 2"
+# germline sequence the unitigs miss, and are added (full index); that search keeps SFS of every length. vespa search
+# drops duplicate SFS and those longer than 500 bp. Index and search compress homopolymers, runs capped at 2 (defaults).
 check_vespa() { grep -qa "All done!" $1 || die "vespa failed, see $1"; }
 
 step_index() {
@@ -139,20 +138,20 @@ step_index() {
   mkdir -p $OUT/index $OUT/search $OUT/logs
   local base=$OUT/index/base.fmd nsfs=$OUT/search/normal.sfs miss=$OUT/search/normal.missing.fa.gz
   if [[ ! -e $base.hpc ]]; then
-    timed vespa_index_base $VESPA index -d -m 4G -t $THREADS -p 0 $HPC $REF_FASTA $OUT/ec/normal.r_utg.fa.gz -o $base.part \
+    timed vespa_index_base $VESPA index -d -m 4G -t $THREADS -p 0 $REF_FASTA $OUT/ec/normal.r_utg.fa.gz -o $base.part \
       > $OUT/logs/vespa_index_base.log 2>&1
     check_vespa $OUT/logs/vespa_index_base.log
     mv $base.part $base; mv $base.part.hpc $base.hpc
   fi
   if [[ ! -s $nsfs ]]; then
-    timed vespa_search_normal $VESPA search --index $base --fastx $OUT/ec/normal.ec.fa.gz --bsize 10000 --threads $THREADS $HPC \
+    timed vespa_search_normal $VESPA search --index $base --fastx $OUT/ec/normal.ec.fa.gz --bsize 10000 --threads $THREADS --max-length 0 \
       > $nsfs.part 2> $OUT/logs/vespa_search_normal.log
     check_vespa $OUT/logs/vespa_search_normal.log
     mv $nsfs.part $nsfs
   fi
   [[ -s $miss ]] || { timed extract_missing_reads $PYTHON $PIPELINE/extract_missing_reads.py $nsfs $OUT/ec/normal.ec.fa.gz $miss.part.gz \
                         2> $OUT/logs/extract_missing_reads.log && mv $miss.part.gz $miss; }
-  timed vespa_index_full $VESPA index -d -m 4G -t $THREADS -p 0 $HPC -i $base $miss -o $INDEX.part > $OUT/logs/vespa_index_full.log 2>&1
+  timed vespa_index_full $VESPA index -d -m 4G -t $THREADS -p 0 -i $base $miss -o $INDEX.part > $OUT/logs/vespa_index_full.log 2>&1
   check_vespa $OUT/logs/vespa_index_full.log
   mv $INDEX.part $INDEX; mv $INDEX.part.hpc $INDEX.hpc
 }
@@ -161,14 +160,9 @@ step_sfs() {
   SFS=$OUT/search/tumor.dedup.cap500.sfs
   [[ -s $SFS ]] && return 0
   mkdir -p $OUT/search
-  local raw=$OUT/search/tumor.sfs
-  if [[ ! -s $raw ]]; then
-    timed vespa_search_tumor $VESPA search --index $INDEX --fastx $OUT/ec/tumor.ec.fa.gz --bsize 10000 --threads $THREADS $HPC \
-      > $raw.part 2> $OUT/logs/vespa_search_tumor.log
-    check_vespa $OUT/logs/vespa_search_tumor.log
-    mv $raw.part $raw
-  fi
-  timed dedup_sfs $PYTHON $PIPELINE/dedup_sfs.py $raw $SFS.part --max-length 500 2> $OUT/logs/dedup_sfs.log
+  timed vespa_search_tumor $VESPA search --index $INDEX --fastx $OUT/ec/tumor.ec.fa.gz --bsize 10000 --threads $THREADS \
+    > $SFS.part 2> $OUT/logs/vespa_search_tumor.log
+  check_vespa $OUT/logs/vespa_search_tumor.log
   mv $SFS.part $SFS
 }
 

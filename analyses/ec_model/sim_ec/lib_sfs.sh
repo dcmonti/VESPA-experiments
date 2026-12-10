@@ -1,4 +1,4 @@
-# Shared functions: alignment + haplotag, search + dedup + cut at 500 bp.
+# Shared functions: alignment + haplotag, search.
 align_tag(){ # fastx out.bam  -> minimap2 -s100 on the simulated reference, HP from the read name
   local IN=$1 OUT=$2; local T=${OUT%.bam}
   minimap2 -ax map-hifi -s100 --secondary=no --eqx --cs --MD -t $THREADS $D/ref/region.fa $IN 2> $T.minimap2.log \
@@ -10,13 +10,8 @@ align_tag(){ # fastx out.bam  -> minimap2 -s100 on the simulated reference, HP f
   $PYTHON $TAGBAM $T.untagged.bam $T.haplotags.tsv $OUT --threads 4 --with-ps > $T.tag.log 2>&1
   samtools index $OUT && rm -f $T.untagged.bam
 }
-search_sfs(){ # index fastx out_prefix -> <out>.dedup.cap500.sfs
+search_sfs(){ # index fastx out_prefix -> <out>.dedup.cap500.sfs (vespa search drops duplicates and SFS over 500 bp)
   local IDX=$1 IN=$2 P=$3
-  $VESPA search --index $IDX --fastx $IN --bsize 10000 --threads $THREADS --hpc --hpc-cap 2 > $P.sfs 2> $P.search.log
+  $VESPA search --index $IDX --fastx $IN --bsize 10000 --threads $THREADS > $P.dedup.cap500.sfs 2> $P.search.log
   grep -qa "All done!" $P.search.log || { echo "search not completed ($P.search.log)" >&2; return 1; }
-  $PYTHON $SRC/dedup_sfs.py $P.sfs $P.dedup.sfs > $P.dedup.log
-  awk -v MAX=500 'BEGIN{FS=OFS="\t"} /^#/{print; next}
-    { if($1!="*"){cur=$1; seen=0}
-      if($3<=MAX){ if(!seen){$1=cur; seen=1} else {$1="*"} print } }' $P.dedup.sfs > $P.dedup.cap500.sfs
-  rm -f $P.sfs $P.dedup.sfs
 }

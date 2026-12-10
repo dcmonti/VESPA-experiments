@@ -33,9 +33,9 @@
 #                 removed one at a time, in the order the gates are applied (the last row = the PASS records). HG008
 #                 and COLO829 -s50.                                      -> $O/filters/{hg008,colo829_s50}
 #   hpclen        Supplementary Table tab:fr-hpc-len: HPC x 500 bp limit. HPC + limit = the pair's default call; HPC
-#                 without limit = the pair's raw tumor SFS deduplicated without the cap; no HPC = base index, normal
-#                 search, normal reads added, full index and tumor search all without --hpc, then with and without the
-#                 cap. PASS records; table.tsv (SFS, clusters, candidate SVs, FILTER counts, TP/FP/FN/F1; times are
+#                 without limit = tumor search against the pair's full index with --max-length 0; no HPC = base index,
+#                 normal search, normal reads added, full index and tumor search all with --no-hpc, the tumor search
+#                 with and without the cap. PASS records; table.tsv (SFS, clusters, candidate SVs, FILTER counts, TP/FP/FN/F1; times are
 #                 not tabulated).                                        -> $O/hpclen
 #   germline_set  Supplementary Table tab:lowcov-germline-set: for the normal at 35x (hg008), 18x (hg008_n18) and 8x
 #                 (hg008_n8): unitigs (count, N50), their QV (meryl k = 21) and coverage of HG008-N v6.3 (minimap2
@@ -48,7 +48,7 @@
 #
 # Pairs read (run_pair.sh first): hg008 (all), colo829_s50 (filters), hg008_n18 and hg008_n8 (germline_set, lowpower:
 # the tumor of hg008 with the normal subsampled to 18x and 8x; their ec/normal.r_utg.fa.gz, index/base.fmd,
-# search/tumor.dedup.cap500.sfs, logs/dedup_sfs.log and calls/vespa/t08 are used).
+# search/tumor.dedup.cap500.sfs, logs/vespa_search_tumor.log and calls/vespa/t08 are used).
 # Inputs: $INPUTS/hg008/HG008N_v6.3/HG008N_v6.3.fasta.gz and HG008N_v6.3.gaps.bed; meryl ($MERYL, default
 # $ENVS/meryl/bin/meryl) for germline_set.
 # Output: $RESULTS/vespa_variants/<subcommand>/ ($O).
@@ -96,8 +96,8 @@ vcall() {
 
 # vindex FMD HPC(1|0) INDEX_ARGS...: VESPA index as step_index (FMD format, 4G blocks), with or without HPC
 vindex() {
-  local fmd=$1 h=(); [[ $2 == 1 ]] && h=($HPC); shift 2
-  [[ -s $fmd && ( ${#h[@]} == 0 || -e $fmd.hpc ) ]] && return 0
+  local fmd=$1 hpc=$2 h=(); [[ $hpc == 0 ]] && h=(--no-hpc); shift 2
+  [[ -s $fmd && ( $hpc == 0 || -e $fmd.hpc ) ]] && return 0
   mkdir -p $(dirname $fmd)
   log "index $fmd"
   $VESPA index -d -m 4G -t $THREADS -p 0 "${h[@]}" "$@" -o $fmd.part > $fmd.log 2>&1
@@ -106,31 +106,23 @@ vindex() {
   mv $fmd.part $fmd
 }
 
-# vsearch INDEX HPC(1|0) READS OUT.sfs: VESPA search as step_sfs
+# vsearch INDEX HPC(1|0) READS OUT.sfs MAXLEN: VESPA search as step_sfs, SFS longer than MAXLEN dropped (0 = no cap);
+# log OUT.sfs.log (its "SFS: ..." line gives the SFS written)
 vsearch() {
-  local h=(); [[ $2 == 1 ]] && h=($HPC)
+  local h=(); [[ $2 == 0 ]] && h=(--no-hpc)
   [[ -s $4 ]] && return 0
   mkdir -p $(dirname $4)
   log "search $3 against $1"
-  $VESPA search --index $1 --fastx $3 --bsize 10000 --threads $THREADS "${h[@]}" > $4.part 2> $4.log
+  $VESPA search --index $1 --fastx $3 --bsize 10000 --threads $THREADS "${h[@]}" --max-length $5 > $4.part 2> $4.log
   check_vespa $4.log
   mv $4.part $4
 }
 
-# dedup RAW OUT CAP: duplicates removed, SFS longer than CAP dropped (0 = no cap); log OUT.log ("output SFS: n")
-dedup() {
-  [[ -s $2 ]] && return 0
-  $PYTHON $PIPELINE/dedup_sfs.py $1 $2.part --max-length $3 2> $2.log
-  mv $2.part $2
-}
+# search_capped INDEX HPC READS OUTPREFIX: OUTPREFIX.dedup.cap500.sfs
+search_capped() { vsearch $1 $2 $3 $4.dedup.cap500.sfs 500; }
 
-# search_capped INDEX HPC READS OUTPREFIX: OUTPREFIX.dedup.cap500.sfs (the raw search output is removed)
-search_capped() {
-  [[ -s $4.dedup.cap500.sfs ]] && return 0
-  vsearch $1 $2 $3 $4.sfs
-  dedup $4.sfs $4.dedup.cap500.sfs 500
-  rm -f $4.sfs
-}
+# sfs_written LOG: the SFS written by a vespa search
+sfs_written() { sed -n 's/.*SFS: [0-9]* computed.* \([0-9]*\) written.*/\1/p' $1; }
 
 # place SFS DIR: the SFS projected on the genome through the HG008 tumor EC alignments (supplementary alignments
 # included); where an SFS has an exact placement, its other (clipped-tail) placements are dropped -> DIR/sfs_clean.bed.gz
@@ -287,33 +279,31 @@ filters() {
 # ---- hpclen --------------------------------------------------------------------------------------------------------
 hpclen() {
   local D=$O/hpclen N=$O/hpclen/nohpc
-  need $H/search/tumor.sfs $H/ec/normal.ec.fa.gz $H/ec/normal.r_utg.fa.gz $H/ec/tumor.ec.fa.gz
-  # HPC, no limit: the pair's raw tumor SFS without the cap
-  mkdir -p $D/hpc_nocap
-  dedup $H/search/tumor.sfs $D/hpc_nocap/tumor.dedup.nocap.sfs 0
+  need $H/index/full.fmd $H/index/full.fmd.hpc $H/ec/normal.ec.fa.gz $H/ec/normal.r_utg.fa.gz $H/ec/tumor.ec.fa.gz
+  # HPC, no limit: tumor search against the pair's full index without the cap
+  vsearch $H/index/full.fmd 1 $H/ec/tumor.ec.fa.gz $D/hpc_nocap/tumor.dedup.nocap.sfs 0
   vcall $D/hpc_nocap/calls $D/hpc_nocap/tumor.dedup.nocap.sfs 1 0
-  # no HPC: every index and search step of step_index / step_sfs without --hpc
+  # no HPC: every index and search step of step_index / step_sfs with --no-hpc
   vindex $N/index/base.fmd 0 $REF_FASTA $H/ec/normal.r_utg.fa.gz
-  vsearch $N/index/base.fmd 0 $H/ec/normal.ec.fa.gz $N/search/normal.sfs
+  vsearch $N/index/base.fmd 0 $H/ec/normal.ec.fa.gz $N/search/normal.sfs 0
   if [[ ! -s $N/search/normal.missing.fa.gz ]]; then
     $PYTHON $PIPELINE/extract_missing_reads.py $N/search/normal.sfs $H/ec/normal.ec.fa.gz $N/search/normal.missing.part.fa.gz \
       2> $N/extract_missing_reads.log
     mv $N/search/normal.missing.part.fa.gz $N/search/normal.missing.fa.gz
   fi
   vindex $N/index/full.fmd 0 -i $N/index/base.fmd $N/search/normal.missing.fa.gz
-  vsearch $N/index/full.fmd 0 $H/ec/tumor.ec.fa.gz $N/search/tumor.sfs
-  dedup $N/search/tumor.sfs $N/search/tumor.dedup.cap500.sfs 500
-  dedup $N/search/tumor.sfs $N/search/tumor.dedup.nocap.sfs 0
+  vsearch $N/index/full.fmd 0 $H/ec/tumor.ec.fa.gz $N/search/tumor.dedup.cap500.sfs 500
+  vsearch $N/index/full.fmd 0 $H/ec/tumor.ec.fa.gz $N/search/tumor.dedup.nocap.sfs 0
   vcall $D/nohpc_cap500/calls $N/search/tumor.dedup.cap500.sfs 1 0
   vcall $D/nohpc_nocap/calls $N/search/tumor.dedup.nocap.sfs 1 0
   # arm | calls dir | SFS log | normal-reads log
-  local arms="hpc_cap500 $H/calls/vespa/default $H/logs/dedup_sfs.log $H/logs/extract_missing_reads.log
+  local arms="hpc_cap500 $H/calls/vespa/default $H/logs/vespa_search_tumor.log $H/logs/extract_missing_reads.log
 hpc_nocap $D/hpc_nocap/calls $D/hpc_nocap/tumor.dedup.nocap.sfs.log $H/logs/extract_missing_reads.log
 nohpc_cap500 $D/nohpc_cap500/calls $N/search/tumor.dedup.cap500.sfs.log $N/extract_missing_reads.log
 nohpc_nocap $D/nohpc_nocap/calls $N/search/tumor.dedup.nocap.sfs.log $N/extract_missing_reads.log"
   awk '{print $1, $2 "/calls.vcf", "pass"}' <<< "$arms" > $D/rows.tsv
   score $D hg008 $D/rows.tsv
-  # table: SFS (dedup log), clusters total / passing the weight gate, candidate SVs and those removed by the normal
+  # table: SFS (search log), clusters total / passing the weight gate, candidate SVs and those removed by the normal
   # (first CALLER_STATS lines of call.log), normal reads added, records per FILTER, Minda TP/FP/FN/F1
   kv() { tr ' ' '\n' | awk -F= -v k="$1" '$1 == k {print $2}'; }
   { echo -e "arm\tSFS\tnormal_reads_added\tclusters\tclusters_passed_weight\tcandidate_svs\tremoved_by_normal\tGERMLINE\tPOLYNORMAL\tREPEATDEPTH\tLOWPOWER\tLOWVAF\tPASS\tclonal_TP\tclonal_FP\tclonal_FN\tclonal_F1\tcs_TP\tcs_FP\tcs_FN\tcs_F1"
@@ -321,7 +311,7 @@ nohpc_nocap $D/nohpc_nocap/calls $N/search/tumor.dedup.nocap.sfs.log $N/extract_
     while read -r arm cd sl ml; do
       cl=$(grep -h 'CALLER_STATS\] clusters:' $cd/call.log | head -1 | sed 's/.*clusters: //')
       sc=$(grep -h 'CALLER_STATS\] subclusters:' $cd/call.log | head -1 | sed 's/.*| //')
-      row="$arm\t$(awk -F': ' '/^output SFS/ {print $2}' $sl)\t$(awk -F': ' '/^reads extracted/ {print $2}' $ml)"
+      row="$arm\t$(sfs_written $sl)\t$(awk -F': ' '/^reads extracted/ {print $2}' $ml)"
       row="$row\t$(echo $cl | kv total)\t$(echo $cl | kv passed_weight)\t$(echo $sc | kv candidate_svs)\t$(echo $sc | kv filtered_germline)"
       row="$row\t$(awk -F'\t' '!/^#/ {n[$7]++} END {printf "%d\t%d\t%d\t%d\t%d\t%d", n["GERMLINE"], n["POLYNORMAL"], n["REPEATDEPTH"], n["LOWPOWER"], n["LOWVAF"], n["PASS"]}' $cd/calls.vcf)"
       for reg in clonal clonal_and_subclonal; do
@@ -367,18 +357,18 @@ germline_set() {
   need $O/cascade/ref/bp_point_prov_tol50.tsv $O/cascade/v63_lengths.tsv $V63_GAPS
   for x in 35:hg008 18:hg008_n18 8:hg008_n8; do
     lab=${x%%:*}x; p=$RESULTS/${x#*:}
-    need $p/ec/normal.r_utg.fa.gz $p/search/tumor.dedup.cap500.sfs $p/logs/dedup_sfs.log
+    need $p/ec/normal.r_utg.fa.gz $p/search/tumor.dedup.cap500.sfs $p/logs/vespa_search_tumor.log
     unitig_metrics $lab $p/ec/normal.r_utg.fa.gz
     if [[ $lab == 35x ]]; then
       # the full normal: the cascade's placements
-      specs+=("$lab:$p/ec/normal.r_utg.fa.gz:$D/qc/$lab:$p/logs/dedup_sfs.log:$O/cascade/utg/bp_point_prov_tol50.tsv:$O/cascade/full/bp_point_prov_tol50.tsv")
+      specs+=("$lab:$p/ec/normal.r_utg.fa.gz:$D/qc/$lab:$p/logs/vespa_search_tumor.log:$O/cascade/utg/bp_point_prov_tol50.tsv:$O/cascade/full/bp_point_prov_tol50.tsv")
       continue
     fi
     need $p/index/base.fmd $p/index/base.fmd.hpc
     search_capped $p/index/base.fmd 1 $H/ec/tumor.ec.fa.gz $D/$lab/search/tumor.ref_utg
     place $D/$lab/search/tumor.ref_utg.dedup.cap500.sfs $D/$lab/utg; bptable $D/$lab/utg - ${lab}_utg
     place $p/search/tumor.dedup.cap500.sfs $D/$lab/full; bptable $D/$lab/full - ${lab}_full
-    specs+=("$lab:$p/ec/normal.r_utg.fa.gz:$D/qc/$lab:$p/logs/dedup_sfs.log:$D/$lab/utg/bp_point_prov_tol50.tsv:$D/$lab/full/bp_point_prov_tol50.tsv")
+    specs+=("$lab:$p/ec/normal.r_utg.fa.gz:$D/qc/$lab:$p/logs/vespa_search_tumor.log:$D/$lab/utg/bp_point_prov_tol50.tsv:$D/$lab/full/bp_point_prov_tol50.tsv")
   done
   $PYTHON $HERE/germline_set_table.py $O/cascade/ref/bp_point_prov_tol50.tsv "${specs[@]}" > $D/table.tsv
   column -t -s $'\t' $D/table.tsv 2>/dev/null || cat $D/table.tsv

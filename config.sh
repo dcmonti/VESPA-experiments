@@ -14,7 +14,7 @@ INPUTS=$DATA/inputs           # reads, truth sets and published call sets of eac
 RESULTS=${RESULTS:-$DATA/experiments}
 
 # Our tools: static builds of the GitHub releases
-VESPA=$DATA/tools/vespa/v1.0.2/vespa_linux_x86-64                      # VESPA v1.0.2, md5 18dc073dafd68d5038b518dd082fddb8
+VESPA=$DATA/tools/vespa/v1.0.2/vespa_linux_x86-64                      # VESPA v1.0.2, md5 23bc6e1423b70daf2c63d66872a531cf
 HIFIASM=$DATA/tools/hifiasm/v1.0.2-somatic/hifiasm_linux_x86-64        # hifiasm v1.0.2-somatic, md5 ecd2d231d036de46e2f26d657d64d1a3
 
 # Conda environments (envs/), created with `mamba env create -p $ENVS/<name> -f envs/<name>.yml`; default: the envs
