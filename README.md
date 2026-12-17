@@ -58,3 +58,7 @@ Every step skips what it finds on disk, so the same command resumes after a fail
 | HG002, per-read detection rate q of LOWPOWER | `analyses/ec_model/hg002_q/run_autosomes.sh` | `$RESULTS/hg002_q/` |
 
 Tables are written as TSV; the header of each script states its inputs, steps and outputs.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
