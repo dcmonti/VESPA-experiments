@@ -18,10 +18,11 @@
 #   cascade       Supplementary Table tab:res-cascade. Tumor SFS against four index contents: the reference alone
 #                 (index built here), reference + contigs (the pair's base index), the full germline set (the pair's
 #                 SFS), reference + HG008-N v6.3 (index built here). SFS placed on the genome through the tumor EC
-#                 alignments; calls without the normal (with --call-provenance) on every index but the reference alone,
-#                 whose proximity clustering cannot run; calls with the normal on contigs and v6.3 (the full germline
-#                 set's is the pair's default call). Breakpoint tables (bp_point_table_prov.py, 50 bp), Minda rows,
-#                 table.tsv.                                               -> $O/cascade
+#                 alignments; calls without the normal (with --call-provenance) on every index; calls with the normal
+#                 on the reference alone, contigs and v6.3 (the full germline set's is the pair's default call). The
+#                 calls on the reference-only SFS (over 200 M SFS) are the memory peak of the repository, run under an
+#                 address-space cap of REF_CAP_GB (default 300). Breakpoint tables (bp_point_table_prov.py, 50 bp),
+#                 Minda rows, table.tsv.                                   -> $O/cascade
 #   bp            Figure fig:res-bp: per-breakpoint stages of each index (bp_points.py) and the figure by class and
 #                 calling path (fig_bp_paths.py). Needs cascade.        -> $O/bp
 #   lost          Supplementary Table tab:fr-lost: breakpoints that no SFS of the full germline set covers, read
@@ -42,17 +43,22 @@
 #                 asm5), tumor SFS against reference + contigs (the pair's base index) and against the full germline
 #                 set (the pair's SFS), placed in the regions, as a percentage of the reference-only SFS. Needs
 #                 cascade (reference-only and 35x placements).          -> $O/germline_set
-#   lowpower      Supplementary Table tab:lowcov-lowpower: VESPA s = 8 at 35x, 18x and 8x, PASS and PASS + LOWPOWER.
-#                                                                          -> $O/lowpower
+#   index         Supplementary Table tab:lowcov-index: VESPA s = 8 at 35x (hg008), 18x (hg008_n18) and 8x (hg008_n8),
+#                 with the normal, with the tumor SFS against three index contents: the reference alone (the cascade's
+#                 SFS, the same at every coverage; call under REF_CAP_GB), reference + contigs of that normal (35x: the
+#                 cascade's SFS; 18x, 8x: those of germline_set) and the full germline set (the pair's calls/vespa/t08).
+#                 Each call on the tumor and normal alignments of its pair. PASS records; table.tsv (TP/FP/FN,
+#                 precision, recall, F1). Needs cascade and germline_set.  -> $O/index
 #   all           every subcommand above, in that order.
 #
-# Pairs read (run_pair.sh first): hg008 (all), colo829_s50 (filters), hg008_n18 and hg008_n8 (germline_set, lowpower:
+# Pairs read (run_pair.sh first): hg008 (all), colo829_s50 (filters), hg008_n18 and hg008_n8 (germline_set, index:
 # the tumor of hg008 with the normal subsampled to 18x and 8x; their ec/normal.r_utg.fa.gz, index/base.fmd,
-# search/tumor.dedup.cap500.sfs, logs/vespa_search_tumor.log and calls/vespa/t08 are used).
+# search/tumor.dedup.cap500.sfs, logs/vespa_search_tumor.log, align/{tumor,normal}.ec.hp.bam and calls/vespa/t08 are used).
 # Inputs: $INPUTS/hg008/HG008N_v6.3/HG008N_v6.3.fasta.gz and HG008N_v6.3.gaps.bed; meryl ($MERYL, default
 # $ENVS/meryl/bin/meryl) for germline_set.
 # Output: $RESULTS/vespa_variants/<subcommand>/ ($O).
-# Usage: bash analyses/vespa_variants.sh cascade|bp|lost|filters|hpclen|germline_set|lowpower|all ...
+# Env: REF_CAP_GB (300), address-space cap in GB of the calls on the reference-only SFS.
+# Usage: bash analyses/vespa_variants.sh cascade|bp|lost|filters|hpclen|germline_set|index|all ...
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 source $HERE/../config.sh
@@ -63,6 +69,7 @@ O=$RESULTS/vespa_variants
 H=$RESULTS/hg008                     # HG008, the pair every HG008 experiment starts from
 C50=$RESULTS/colo829_s50             # COLO829, reads aligned with -s50
 CALL_THREADS=${CALL_THREADS:-16}
+REF_CAP_GB=${REF_CAP_GB:-300}       # address-space cap of the calls on the reference-only SFS
 PROJ_THREADS=${PROJ_THREADS:-4}      # placement workers for an SFS file over 1 GB (each worker holds every SFS)
 MERYL=${MERYL:-$ENVS/meryl/bin/meryl}
 V63=$INPUTS/hg008/HG008N_v6.3/HG008N_v6.3.fasta.gz
@@ -78,18 +85,22 @@ HREF=$H/ref/ref.fa
 # a .hpc sidecar of an index can be empty: it only has to exist
 need() { local f; for f in "$@"; do if [[ $f == *.hpc ]]; then [[ -e $f ]]; else [[ -s $f ]]; fi || die "missing $f"; done; }
 
-# vcall OUTDIR SFS NORMAL(1|0) PROVENANCE(1|0) [PAIR_DIR]: the default VESPA call of the pipeline on SFS, with or
-# without the normal, optionally with the provenance dump (no effect on the calls)
+# vcall OUTDIR SFS NORMAL(1|0) PROVENANCE(1|0) [PAIR_DIR [RUN [CAP_GB]]]: the VESPA call of the pipeline on SFS, with
+# or without the normal, optionally with the provenance dump (no effect on the calls); RUN = default (the default) or a
+# threshold s (--min-cluster-weight, as call_vespa); CAP_GB = address-space cap of the call (0 = none, the default)
 vcall() {
-  local o=$1 sfs=$2 nb=$3 prov=$4 p=${5:-$H} x=()
+  local o=$1 sfs=$2 nb=$3 prov=$4 p=${5:-$H} run=${6:-default} cap=${7:-0} x=()
   [[ -s $o/calls.vcf ]] && return 0
   need $sfs $p/align/tumor.ec.hp.bam
   rm -rf $o; mkdir -p $o
   [[ $nb == 1 ]] && x+=(--normal-contigs-bam $p/align/normal.ec.hp.bam)
   [[ $prov == 1 ]] && x+=(--clip-clusters $o/calls.clipped_clusters --call-provenance $o/provenance.tsv)
+  [[ $run == default ]] || x+=(--min-cluster-weight $run)
   log "call $o"
-  $VESPA call --reference $p/ref/ref.fa --bam $p/align/tumor.ec.hp.bam --sfs $sfs "${x[@]}" --bed-exclusion $EXCL \
-    --min-sv-length 50 --min-mapq 60 --threads $CALL_THREADS > $o/calls.unsorted.vcf 2> $o/call.log
+  ( [[ $cap == 0 ]] || ulimit -v $(( cap * 1024 * 1024 ))
+    exec $VESPA call --reference $p/ref/ref.fa --bam $p/align/tumor.ec.hp.bam --sfs $sfs "${x[@]}" --bed-exclusion $EXCL \
+      --min-sv-length 50 --min-mapq 60 --threads $CALL_THREADS > $o/calls.unsorted.vcf 2> $o/call.log ) \
+    || die "call $o failed (see $o/call.log)"
   $BCFTOOLS sort $o/calls.unsorted.vcf -o $o/calls.vcf.part 2>/dev/null
   mv $o/calls.vcf.part $o/calls.vcf; rm $o/calls.unsorted.vcf
 }
@@ -190,15 +201,20 @@ cascade() {
                   [full]=$H/search/tumor.dedup.cap500.sfs [v63]=$D/search/tumor.ref_v63.dedup.cap500.sfs)
   # calls: without the normal (provenance) and with it; the full germline set with the normal = the pair's default call
   local ix
+  vcall $D/ref/nofilters ${SFS[ref]} 0 1 $H default $REF_CAP_GB
+  vcall $D/ref/normal ${SFS[ref]} 1 0 $H default $REF_CAP_GB
   for ix in utg full v63; do vcall $D/$ix/nofilters ${SFS[$ix]} 0 1; done
   for ix in utg v63; do vcall $D/$ix/normal ${SFS[$ix]} 1 0; done
   # stages
   for ix in ref utg full v63; do
     place ${SFS[$ix]} $D/$ix
-    if [[ $ix == ref ]]; then bptable $D/ref - ref; else bptable $D/$ix $D/$ix/nofilters/provenance.tsv $ix; fi
+    bptable $D/$ix $D/$ix/nofilters/provenance.tsv $ix
   done
   # calls, Minda
   cat > $D/rows.tsv <<EOF
+R1_ref_nofilters $D/ref/nofilters/calls.vcf all
+R1b_ref_incall $D/ref/normal/calls.vcf all
+R1b_ref_pass $D/ref/normal/calls.vcf pass
 R3_full_nofilters $D/full/nofilters/calls.vcf all
 R4_full_incall $H/calls/vespa/default/calls.vcf all
 R5_full_pass $H/calls/vespa/default/calls.vcf pass
@@ -374,23 +390,35 @@ germline_set() {
   column -t -s $'\t' $D/table.tsv 2>/dev/null || cat $D/table.tsv
 }
 
-# ---- lowpower ------------------------------------------------------------------------------------------------------
-lowpower() {
-  local D=$O/lowpower x lab p
-  mkdir -p $D
-  for x in n35:hg008 n18:hg008_n18 n8:hg008_n8; do
-    lab=${x%%:*}; p=$RESULTS/${x#*:}/calls/vespa/t08/calls.vcf
-    echo "${lab}_t08_PASS $p pass"; echo "${lab}_t08_LOWPOWER $p passlp"
-  done > $D/rows.tsv
+# ---- index ---------------------------------------------------------------------------------------------------------
+index() {
+  local D=$O/index x c p ix
+  need $O/cascade/search/tumor.ref.dedup.cap500.sfs $O/cascade/search/tumor.ref_utg.dedup.cap500.sfs
+  mkdir -p $D; : > $D/rows.tsv
+  for x in 35x:hg008 18x:hg008_n18 8x:hg008_n8; do
+    c=${x%%:*}; p=$RESULTS/${x#*:}
+    need $p/calls/vespa/t08/calls.vcf
+    declare -A SFS=([ref]=$O/cascade/search/tumor.ref.dedup.cap500.sfs
+                    [refutg]=$O/germline_set/$c/search/tumor.ref_utg.dedup.cap500.sfs)
+    [[ $c == 35x ]] && SFS[refutg]=$O/cascade/search/tumor.ref_utg.dedup.cap500.sfs
+    vcall $D/$c/ref ${SFS[ref]} 1 0 $p 8 $REF_CAP_GB
+    vcall $D/$c/refutg ${SFS[refutg]} 1 0 $p 8
+    for ix in ref refutg; do echo "n${c}_${ix} $D/$c/$ix/calls.vcf pass"; done >> $D/rows.tsv
+    echo "n${c}_draft $p/calls/vespa/t08/calls.vcf pass" >> $D/rows.tsv
+  done
   score $D hg008 $D/rows.tsv
-  local f; for f in $D/eval/*/summary.tsv; do echo "== $f"; grep '^minda' $f | cut -f2-5,8; done
+  { echo -e "normal\tindex\tTP\tFP\tFN\tprecision\trecall\tF1"
+    awk -F'\t' -v OFS='\t' '$1 == "minda" {split($2, a, "_"); sub(/^n/, "", a[1])
+      printf "%s\t%s\t%d\t%d\t%d\t%.3f\t%.3f\t%.3f\n", a[1], a[2], $3, $4, $5, $6, $7, $8}' \
+      $D/eval/clonal_and_subclonal/summary.tsv; } > $D/table.tsv
+  column -t -s $'\t' $D/table.tsv 2>/dev/null || cat $D/table.tsv
 }
 
-[[ $# -gt 0 ]] || die "usage: vespa_variants.sh cascade|bp|lost|filters|hpclen|germline_set|lowpower|all ..."
+[[ $# -gt 0 ]] || die "usage: vespa_variants.sh cascade|bp|lost|filters|hpclen|germline_set|index|all ..."
 for cmd in "$@"; do
   case $cmd in
-    all) for c in cascade bp lost filters hpclen germline_set lowpower; do log "$c"; $c; done ;;
-    cascade|bp|lost|filters|hpclen|germline_set|lowpower) log "$cmd"; $cmd ;;
+    all) for c in cascade bp lost filters hpclen germline_set index; do log "$c"; $c; done ;;
+    cascade|bp|lost|filters|hpclen|germline_set|index) log "$cmd"; $cmd ;;
     *) die "unknown subcommand $cmd" ;;
   esac
 done

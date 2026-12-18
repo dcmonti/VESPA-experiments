@@ -17,6 +17,5 @@ EVAL=none
 # prepare/castle.sh: SRA runs
 TUMOR_SRR=SRR28305179
 NORMAL_SRR=SRR28305175
-# analyses/castle/eval.sh: sample name in the CASTLE release; scope = normal-LOH regions from the phased normal
+# analyses/castle/eval.sh: sample name in the CASTLE release
 CASTLE_SAMPLE=H1437
-CASTLE_SCOPE=loh

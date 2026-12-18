@@ -2,7 +2,7 @@
 # hg008 (79.8x, its corrected reads and alignments). Everything on the normal side is redone on the reduced normal:
 # error correction (--het-cov 2), alignment, phasing, VESPA index; the tumor is haplotagged again against the new
 # phasing and its SFS are computed against the new index. Figure 6, Supplementary Tables lowcov-grid, lowcov-germline-set,
-# lowcov-lowpower.
+# lowcov-index.
 source $PAIRS/hg008.sh
 TUMOR=pair:hg008
 NORMAL=reads:$RESULTS/reads/hg008_n8

@@ -9,7 +9,6 @@ Per index (ref = GRCh38 only, utg = reference + contigs, full = full germline se
                       those of the candidate clusters they come from ("candidate clusters" row)
   calls TP/FP         Minda (summary.tsv of the evaluation): no filters (call without the normal, every record), same
                       allele (call with the normal, every record), all filters (call with the normal, PASS records)
-The reference-only index has the SFS stage only (no call).
 Caption numbers: contigs (unitigs) and their N50, the normal reads added to the germline set and their share of the
 corrected normal reads, the N50 of HG008-N v6.3.
 
@@ -20,7 +19,8 @@ import csv, gzip, re, sys
 
 D, UTG, NEC, ADDED, V63LEN = sys.argv[1:6]
 IDX = ["ref", "utg", "full", "v63"]
-CALLS = {"utg": ("R2_refutg_nofilters", "R2b_refutg_incall", "R2b_refutg_pass"),
+CALLS = {"ref": ("R1_ref_nofilters", "R1b_ref_incall", "R1b_ref_pass"),
+         "utg": ("R2_refutg_nofilters", "R2b_refutg_incall", "R2b_refutg_pass"),
          "full": ("R3_full_nofilters", "R4_full_incall", "R5_full_pass"),
          "v63": ("R2w_refv63_nofilters", "R2wb_refv63_incall", "R2wb_refv63_pass")}
 
@@ -60,15 +60,14 @@ for bed in ("clonal_and_subclonal", "clonal"):
             row = []
             for ix in IDX:
                 r = stage.get((ix, bed, st))
-                ok = r is not None and (st == "placed SFS" or ix != "ref")
-                row.append(r[key] if ok else "--")
+                row.append(r[key] if r is not None else "--")
             out.writerow([bed, name, meas] + row)
         r = stage[("full", bed, "placed SFS")]
         if name == "SFS": out.writerow([bed, "breakpoints", "points", r["points"], "", "", ""])
     for i, meas in enumerate(("no filters", "same allele", "all filters")):
         row = []
         for ix in IDX:
-            m = minda.get(CALLS[ix][i]) if ix in CALLS else None
+            m = minda.get(CALLS[ix][i])
             row.append(f"{m['TP']}/{m['FP']}" if m else "--")
         out.writerow([bed, "calls TP/FP", meas] + row)
 

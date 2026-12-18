@@ -11,15 +11,19 @@
 #   truth   for caller X, loo-X = Minda ensemble of the 11 votes other than HIFI-X, an SV supported by at least two
 #           technologies and at least four call sets, tolerance 500 bp, minimum length 50 bp
 #   scope   SVs in the regions where the normal has lost heterozygosity are removed from the truth and from the calls,
-#           except inter-chromosomal breakends (apply_scope.py): CASTLE_SCOPE=loh, regions from the phased small variants
-#           of the normal (loh_scope.py); CASTLE_SCOPE=seqc2 (HCC1395), the regions removed from the SEQC2 truth set:
-#           chr6p (up to the end of the centromere), chr16q (from the start of the centromere) and chrX
+#           except inter-chromosomal breakends (apply_scope.py). The regions: every LOH segment that Wakhan 0.5.0 reports
+#           on the normal, run in its tumor-only mode on the raw normal alignment and the phased small variants of the
+#           normal, default parameters plus --change-point-detection-for-cna (without it, or --breakpoints, 0.5.0
+#           exits without output). Wakhan's rule: 200 kb bins with het/(het + hom) < 0.15, merged, longer than 1 Mb.
+#           Wakhan 0.5.0 may exit with an error after writing the LOH segments: only the segment file is checked.
+#           About 1 h and 7-12 GB of memory per normal.
 #   score   HIFI-X, in scope, against loo-X: Minda truthset, tolerance 500 bp, minimum length 50 bp
 # Then table.py over the pairs evaluated: per pair and caller, the mean and the pooled rows.
 #
-# Inputs: $RESULTS/castle_<pair>/ (calls/<caller>/default, haplotag/normal.phased.vcf.gz, ref/ref.fa.fai), the CASTLE
+# Inputs: $RESULTS/castle_<pair>/ (calls/<caller>/default, align/normal.raw.hp.bam, haplotag/normal.phased.vcf.gz,
+#   ref/ref.fa), Wakhan ($WAKHAN, conda environment envs/wakhan050.yml), the CASTLE
 #   call sets in $INPUTS/castle/calls/<CASTLE_SAMPLE>/ (download.sh castle)
-# Output: $RESULTS/castle_eval/<pair>/{scope.bed,votes/,cons/loo-<X>/,score/<X>/,summary.tsv},
+# Output: $RESULTS/castle_eval/<pair>/{wakhan/,scope.bed,votes/,cons/loo-<X>/,score/<X>/,summary.tsv},
 #   $RESULTS/castle_eval/table.tsv and table.wide.tsv
 # Usage: bash analyses/castle/eval.sh [PAIR...]      (default: hcc1395 hcc1937 hcc1954 h2009 h1437)
 set -euo pipefail
@@ -74,13 +78,18 @@ eval_pair() { # pair
   mkdir -p $E/votes $E/score
   awk -v OFS='\t' '{print $1, 0, $2}' $fai > $E/chromosomes.bed
 
-  # scope
-  if [[ $CASTLE_SCOPE == seqc2 ]]; then
-    awk -v OFS='\t' '$1 == "chr6" {print $1, 0, 59829934} $1 == "chr16" {print $1, 36311159, $2} $1 == "chrX" {print $1, 0, $2}' \
-      $fai > $E/scope.bed
-  else
-    $PYTHON -I $HERE/loh_scope.py $OUT/haplotag/normal.phased.vcf.gz $fai $REFS/grch38_centromers.bed \
-      --windows $E/loh_windows.tsv > $E/scope.bed.part
+  # scope: the LOH segments of the normal (Wakhan; CSV with 1-based starts -> BED)
+  if [[ ! -s $E/scope.bed ]]; then
+    local loh=$E/wakhan/coverage_data/${p}_normal_loh_segments.csv
+    if [[ ! -e $loh ]]; then
+      rm -rf $E/wakhan; mkdir -p $E/wakhan
+      log "Wakhan on the normal"
+      ( cd $E/wakhan; PATH=$(dirname $WAKHAN):$PATH $WAKHAN all --threads $THREADS --reference $OUT/ref/ref.fa \
+          --target-bam $OUT/align/normal.raw.hp.bam --tumor-phased-vcf $OUT/haplotag/normal.phased.vcf.gz \
+          --genome-name ${p}_normal --out-dir-plots $E/wakhan --change-point-detection-for-cna > $E/wakhan.log 2>&1 ) || true
+      [[ -e $loh ]] || die "Wakhan wrote no LOH segments, see $E/wakhan.log"
+    fi
+    awk -F'\t' -v OFS='\t' '$1 ~ /^chr/ {print $1, $2 - 1, $3}' $loh | sort -k1,1V -k2,2n > $E/scope.bed.part
     mv $E/scope.bed.part $E/scope.bed
   fi
   scope() { $PYTHON -I $HERE/apply_scope.py $E/scope.bed "$1" "$2" 2>> $E/scope.log; }

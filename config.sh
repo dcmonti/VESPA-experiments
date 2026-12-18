@@ -38,6 +38,7 @@ SNIFFLES=$ENVS/sniffles281/bin/sniffles         # 2.8.1
 MINDA=$DATA/tools/minda/minda.py                # KolmogorovLab/minda, commit 6e13ee5
 MINDA_PYTHON=$ENVS/minda/bin/python
 SVVIZ2=$ENVS/svviz2/bin/svviz2
+WAKHAN=$ENVS/wakhan050/bin/wakhan               # 0.5.0, LOH regions of the CASTLE normals (analyses/castle/eval.sh)
 MERYL=$ENVS/meryl/bin/meryl                     # 1.4.1, k-mer QV of the unitigs (analyses/vespa_variants.sh)
 # DeepVariant, for the phasing of the normal (not needed by a pair that gives a phased VCF)
 DEEPVARIANT=docker://google/deepvariant:1.9.0

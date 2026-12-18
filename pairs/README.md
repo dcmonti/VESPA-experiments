@@ -17,7 +17,7 @@ One file per pair, sourced by `run_pair.sh` after `config.sh`. Fields:
 | `TRUTH`, `REGIONS` | truth VCF; HG008 region sets (`clonal clonal_and_subclonal`) |
 | `PUBLISHED` | published call sets scored with the others, one `NAME PATH` per line, skipped when not on disk |
 | `TUMOR_SRR`, `NORMAL_SRR` | CASTLE pairs: SRA runs of the two samples, for reference (`download.sh castle` fetches them as `$INPUTS/castle/<pair>/{tumor,normal}.sra`) |
-| `CASTLE_SAMPLE`, `CASTLE_SCOPE` | CASTLE pairs: sample name in the CASTLE release, and the regions scored (`loh`: outside the LOH regions of the normal; `seqc2`: those of the SEQC2 truth set, HCC1395) (`analyses/castle/eval.sh`) |
+| `CASTLE_SAMPLE` | CASTLE pairs: sample name in the CASTLE release (`analyses/castle/eval.sh`) |
 
 `reads:DIR` inputs are written by `prepare/`: `$RESULTS/reads/<set>/` (`purity.sh`, `subsample.sh`),
 `$RESULTS/castle_reads/<pair>/{tumor,normal}/` (`castle.sh`).

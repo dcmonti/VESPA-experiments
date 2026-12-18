@@ -8,9 +8,11 @@ VESPA is at https://github.com/dcmonti/VESPA; every experiment uses the release 
 
 - Linux x86-64; bash, coreutils (`md5sum`, `timeout`), GNU `tar`, `flock` (util-linux), `git`, `wget` or `curl`.
 - GNU `time` (`/usr/bin/time`), needed only by `analyses/runtime.sh`.
-- About 80 GB of memory (peak: the VESPA index of GRCh38).
+- About 300 GB of memory for the VESPA calls on the SFS computed against GRCh38 alone (`analyses/vespa_variants.sh
+  cascade index`, run under an address-space cap, `REF_CAP_GB`); about 80 GB for everything else (peak: the VESPA index
+  of GRCh38).
 - conda or mamba: one environment per file in `envs/` (`mamba env create -p $ENVS/<name> -f envs/<name>.yml`); the
-  pairs need `sv_somatic`, `savana138`, `nanomonsv090`, `sniffles281`, `minda`; the analyses also `svviz2`, `simhifi`, `meryl`.
+  pairs need `sv_somatic`, `savana138`, `nanomonsv090`, `sniffles281`, `minda`; the analyses also `svviz2`, `simhifi`, `meryl`, `wakhan050` (CASTLE).
 - Singularity (or Apptainer), for DeepVariant 1.9.0 (phasing of the normal) and the SRA toolkit (CASTLE reads).
 
 ## Setup
@@ -50,7 +52,7 @@ Every step skips what it finds on disk, so the same command resumes after a fail
 | germline cascade, breakpoint stages, lost breakpoints | `analyses/vespa_variants.sh cascade bp lost` | `$RESULTS/vespa_variants/` |
 | effect of each germline filter | `analyses/vespa_variants.sh filters` | `$RESULTS/vespa_variants/filters/` |
 | homopolymer compression and SFS length limit | `analyses/vespa_variants.sh hpclen` | `$RESULTS/vespa_variants/hpclen/` |
-| germline set and LOWPOWER at reduced normal coverage | `analyses/vespa_variants.sh germline_set lowpower` | `$RESULTS/vespa_variants/` |
+| germline set and content of the index at reduced normal coverage | `analyses/vespa_variants.sh germline_set index` | `$RESULTS/vespa_variants/` |
 | VAF of truth events and false positives (low-VAF panels, VAF classes) | `analyses/vaf.sh` | `$RESULTS/vaf/` |
 | running times | `analyses/runtime.sh` (alone on the machine) | `$RESULTS/runtime/` |
 | error correction on simulated tumor/normal pairs | `analyses/ec_model/sim_ec/run_all.sh` | `$RESULTS/sim_ec/` |

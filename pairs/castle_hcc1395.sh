@@ -13,6 +13,5 @@ NORMAL_HET_COV=4
 VESPA_RUNS=default
 CALLER_RUNS=default
 EVAL=none
-# analyses/castle/eval.sh: sample name in the CASTLE release; scope = the regions removed from the SEQC2 truth set
+# analyses/castle/eval.sh: sample name in the CASTLE release
 CASTLE_SAMPLE=HCC1395
-CASTLE_SCOPE=seqc2
